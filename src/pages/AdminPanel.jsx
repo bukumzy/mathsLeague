@@ -5,13 +5,14 @@ import {
   getClassesBySchool, createClass, updateClass, deleteClass
 } from '../firebase/db.js';
 
-const ADMIN_PIN = import.meta.env.VITE_ADMIN_PIN || '0000';
+const ADMIN_SESSION_KEY = 'adminAuthed';
 
 export default function AdminPanel() {
   const nav = useNavigate();
-  const [authed, setAuthed] = useState(false);
+  const [authed, setAuthed] = useState(() => sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true');
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState('');
+  const [checking, setChecking] = useState(false);
   const [schools, setSchools] = useState([]);
   const [activeSchoolId, setActiveSchoolId] = useState(null);
   const [msg, setMsg] = useState('');
@@ -26,9 +27,27 @@ export default function AdminPanel() {
 
   function notify(m) { setMsg(m); setTimeout(() => setMsg(''), 3000); }
 
-  function tryLogin() {
-    if (pin === ADMIN_PIN) { setAuthed(true); setPinError(''); }
-    else setPinError('Wrong PIN.');
+  async function tryLogin() {
+    if (!pin.trim()) return;
+    setChecking(true);
+    setPinError('');
+    try {
+      const res = await fetch('/api/admin-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
+        setAuthed(true);
+      } else {
+        setPinError(data.error || 'Wrong PIN.');
+      }
+    } catch (e) {
+      setPinError('Could not reach server. Try again.');
+    }
+    setChecking(false);
   }
 
   if (!authed) {
@@ -44,8 +63,8 @@ export default function AdminPanel() {
             onKeyDown={e => e.key === 'Enter' && tryLogin()}
             placeholder="••••" autoFocus />
           {pinError && <div className="notice notice-danger">{pinError}</div>}
-          <button className="btn btn-primary" style={{ width:'100%', marginTop:'16px' }} onClick={tryLogin}>
-            Enter
+          <button className="btn btn-primary" style={{ width:'100%', marginTop:'16px' }} onClick={tryLogin} disabled={checking || !pin.trim()}>
+            {checking ? 'Checking...' : 'Enter'}
           </button>
           <button className="btn btn-secondary" style={{ width:'100%', marginTop:'8px' }} onClick={() => nav('/teacher')}>← Back</button>
         </div>
@@ -65,6 +84,10 @@ export default function AdminPanel() {
             <button className="btn btn-secondary btn-sm" onClick={() => setActiveSchoolId(null)}>← All Schools</button>
           )}
           <button className="btn btn-secondary btn-sm" onClick={() => nav('/')}>Home</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => {
+            sessionStorage.removeItem(ADMIN_SESSION_KEY);
+            setAuthed(false);
+          }}>Log Out</button>
         </div>
       </div>
 
